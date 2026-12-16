@@ -44,7 +44,7 @@ jobs:
       - name: Verify self-check
         shell: pwsh
         run: |
-          .\Dizgin.exe --verify
+          .\Dizgin.exe --verify 2>&1 | Out-Host
           if ($LASTEXITCODE -ne 0) { throw "Verification failed with exit code $LASTEXITCODE" }
 
       - name: Ensure Inno Setup 6
