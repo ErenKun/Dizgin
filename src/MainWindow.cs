@@ -39,6 +39,7 @@ namespace PerformansKontrol
         private DispatcherTimer _popupShowTimer;
         private DispatcherTimer _popupHideTimer;
         private UIElement _pendingAnchor;
+        private UIElement _activePopupAnchor;
         private BoostModeInfo _pendingMode;
 
         // Tray
@@ -148,6 +149,14 @@ namespace PerformansKontrol
                 }
             };
             Deactivated += delegate { ClosePopupNow(); };
+            LocationChanged += delegate { ClosePopupNow(); };
+            PreviewMouseDown += delegate
+            {
+                if (_infoPopup != null && _infoPopup.IsOpen && !IsMouseOverPopupOrAnchor())
+                {
+                    ClosePopupNow();
+                }
+            };
             KeyDown += delegate(object s, KeyEventArgs e)
             {
                 if (e.Key == Key.Escape)
@@ -206,8 +215,12 @@ namespace PerformansKontrol
             _infoPopup.Placement = PlacementMode.Right;
             _infoPopup.HorizontalOffset = 8;
             _infoPopup.VerticalOffset = -12;
-            _infoPopup.StaysOpen = false;
-            _infoPopup.Closed += delegate { _popupPinned = false; };
+            _infoPopup.StaysOpen = true;
+            _infoPopup.Closed += delegate
+            {
+                _popupPinned = false;
+                _activePopupAnchor = null;
+            };
 
             _popupCard = new Border();
             _popupCard.Width = 328;
@@ -295,16 +308,25 @@ namespace PerformansKontrol
             _popupHideTimer.Tick += delegate
             {
                 _popupHideTimer.Stop();
-                if (!_popupPinned)
+                if (!_popupPinned && !IsMouseOverPopupOrAnchor())
                 {
                     _infoPopup.IsOpen = false;
                 }
             };
         }
 
+        private bool IsMouseOverPopupOrAnchor()
+        {
+            if (_popupCard != null && _popupCard.IsMouseOver) return true;
+            if (_activePopupAnchor != null && _activePopupAnchor.IsMouseOver) return true;
+            return false;
+        }
+
         private void ShowPopupForMode(BoostModeInfo mode, UIElement anchor, bool pin)
         {
+            bool anchorChanged = (_infoPopup.IsOpen && _infoPopup.PlacementTarget != anchor);
             _popupCurrentMode = mode;
+            _activePopupAnchor = anchor;
             _popupPinned = pin;
 
             _popTitle.Text = mode.Name;
@@ -315,8 +337,12 @@ namespace PerformansKontrol
             _popScenario.Text = "Örnek Kullanım: " + mode.ExampleScenarios;
             _popupCard.BorderBrush = Theme.Brush(Theme.Blend(Theme.BorderStrong, mode.AccentColor, 0.45));
 
+            if (anchorChanged)
+            {
+                _infoPopup.IsOpen = false;
+            }
             _infoPopup.PlacementTarget = anchor;
-            _infoPopup.StaysOpen = pin;
+            _infoPopup.StaysOpen = true;
             _infoPopup.IsOpen = true;
         }
 
@@ -325,6 +351,7 @@ namespace PerformansKontrol
             if (_popupShowTimer != null) _popupShowTimer.Stop();
             if (_popupHideTimer != null) _popupHideTimer.Stop();
             _popupPinned = false;
+            _activePopupAnchor = null;
             if (_infoPopup != null && _infoPopup.IsOpen)
             {
                 _infoPopup.IsOpen = false;
