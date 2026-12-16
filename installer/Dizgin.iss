@@ -1,8 +1,15 @@
+#ifndef AppVersion
+  #define AppVersion "1.0.0"
+#endif
+#ifndef TagName
+  #define TagName "v" + AppVersion
+#endif
+
 [Setup]
 AppId={{8D6B5E9A-3C42-4B7E-9A51-6E8B2D4C1F02}
 AppName=Dizgin
-AppVersion=1.0.0
-AppVerName=Dizgin 1.0.0
+AppVersion={#AppVersion}
+AppVerName=Dizgin {#AppVersion}
 AppPublisher=Eren Teknoloji
 AppPublisherURL=https://linktr.ee/erennkun
 AppSupportURL=https://github.com/ErenKun/Dizgin
@@ -16,7 +23,7 @@ PrivilegesRequired=admin
 SetupIconFile=..\dizgin.ico
 UninstallDisplayIcon={app}\Dizgin.exe
 OutputDir=..\release
-OutputBaseFilename=Dizgin-v1.0.0-Setup
+OutputBaseFilename=Dizgin-{#TagName}-Setup
 Compression=lzma2/ultra64
 SolidCompression=yes
 WizardStyle=modern

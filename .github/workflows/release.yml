@@ -1,0 +1,118 @@
+name: Release Build & Publish
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Sürüm etiketi (ör. v1.0.0)'
+        required: true
+        default: 'v1.0.0'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve version & tag
+        shell: pwsh
+        run: |
+          if ("${{ github.event_name }}" -eq "workflow_dispatch") {
+            $tag = "${{ inputs.tag }}"
+          } else {
+            $tag = "${{ github.ref_name }}"
+          }
+          $ver = $tag.TrimStart('v')
+          "TAG_NAME=$tag" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "APP_VERSION=$ver" | Out-File -FilePath $env:GITHUB_ENV -Append
+          Write-Host "Building release for $tag (version $ver)"
+
+      - name: Build Dizgin.exe
+        shell: cmd
+        run: |
+          call build.bat
+          if errorlevel 1 exit /b 1
+
+      - name: Verify self-check
+        shell: pwsh
+        run: |
+          .\Dizgin.exe --verify
+          if ($LASTEXITCODE -ne 0) { throw "Verification failed with exit code $LASTEXITCODE" }
+
+      - name: Ensure Inno Setup 6
+        shell: pwsh
+        run: |
+          $candidates = @(
+            "C:\Program Files (x86)\Inno Setup 6\ISCC.exe",
+            "C:\Program Files\Inno Setup 6\ISCC.exe"
+          )
+          $iscc = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $iscc) {
+            choco install innosetup -y --no-progress
+            $iscc = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+          }
+          if (-not $iscc) { throw "ISCC.exe not found" }
+          "ISCC_PATH=$iscc" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: Package Portable ZIP, Setup EXE, and SHA-256
+        shell: pwsh
+        run: |
+          $tag = $env:TAG_NAME
+          $ver = $env:APP_VERSION
+          New-Item -ItemType Directory -Force -Path "release\staging", "release\portable_stage" | Out-Null
+
+          Copy-Item "Dizgin.exe" "release\staging\Dizgin.exe" -Force
+          Copy-Item "Dizgin.exe" "release\portable_stage\Dizgin.exe" -Force
+          Copy-Item "kurulum_yonetici.bat" "release\portable_stage\kurulum_yonetici.bat" -Force
+          Copy-Item "kaldir.bat" "release\portable_stage\kaldir.bat" -Force
+          Copy-Item "README.md" "release\portable_stage\README.md" -Force
+
+          $zipName = "Dizgin-$tag-Portable.zip"
+          $setupName = "Dizgin-$tag-Setup.exe"
+          Compress-Archive -Path "release\portable_stage\*" -DestinationPath "release\$zipName" -CompressionLevel Optimal -Force
+
+          & $env:ISCC_PATH "/DAppVersion=$ver" "/DTagName=$tag" "installer\Dizgin.iss"
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed with exit code $LASTEXITCODE" }
+
+          $hSetup = (Get-FileHash "release\$setupName" -Algorithm SHA256).Hash.ToLowerInvariant()
+          $hZip = (Get-FileHash "release\$zipName" -Algorithm SHA256).Hash.ToLowerInvariant()
+
+          @(
+            "$hSetup  $setupName",
+            "$hZip  $zipName"
+          ) | Set-Content -Path "release\SHA256SUMS.txt" -Encoding ASCII
+
+          $bt = [char]96
+          $notesLines = @(
+            "## Dizgin $tag",
+            "",
+            "Windows 10 / 11 için sade, güvenli ve tamamen yerel İşlemci Turbo Boost yönetim aracı.",
+            "",
+            "### İndirme Seçenekleri",
+            "- ${bt}${setupName}${bt} *(Önerilen)* — Kalıcı kurulum, Başlat Menüsü/Masaüstü kısayolu ve isteğe bağlı UAC'siz otomatik başlangıç kurulumu.",
+            "- ${bt}${zipName}${bt} — Kurulumsuz, tek dosya taşınabilir sürüm (${bt}kurulum_yonetici.bat${bt} ve ${bt}kaldir.bat${bt} dahil).",
+            "",
+            "### SHA-256 Doğrulama Kodları",
+            "- **${setupName}:** ${bt}${hSetup}${bt}",
+            "- **${zipName}:** ${bt}${hZip}${bt}"
+          )
+          Set-Content -Path "release\RELEASE_NOTES.md" -Value ($notesLines -join "`r`n") -Encoding UTF8
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.TAG_NAME }}
+          name: Dizgin ${{ env.TAG_NAME }}
+          body_path: release/RELEASE_NOTES.md
+          files: |
+            release/Dizgin-*-Setup.exe
+            release/Dizgin-*-Portable.zip
+            release/SHA256SUMS.txt
